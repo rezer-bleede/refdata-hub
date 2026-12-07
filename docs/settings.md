@@ -20,8 +20,8 @@ curl http://localhost:8000/api/config
 | `matcher_backend` | `lexical` | `lexical` name similarity or explicitly selected `llm` ranking |
 | `top_k` | `5` | Maximum candidates returned |
 | `llm_mode` | `online` | `online` API or `offline` Ollama when LLM ranking is selected |
-| `llm_model` | `gpt-3.5-turbo` | Model identifier |
-| `llm_api_base` | `null` | Optional OpenAI-compatible endpoint |
+| `llm_model` | `deeprelay/deepseek-v4.1-flash` | Model identifier |
+| `llm_api_base` | `https://api.deeprelay.ai/v1` | OpenAI-compatible endpoint (DeepRelay by default) |
 
 The default scorer normalizes Unicode, case, punctuation, whitespace and word
 order, then uses RapidFuzz character/token-order similarity. The default `0.97`

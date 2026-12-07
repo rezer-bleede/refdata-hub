@@ -434,46 +434,33 @@ def _request_online_turn(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] = AGENT_TOOLS,
 ) -> tuple[Optional[AgentToolCall], str]:
-    """Use an OpenAI-compatible chat API with native function calling."""
+    """Use an OpenAI-compatible chat API with modern tool calling."""
 
-    if not config.llm_api_key or not config.llm_model:
+    from .llm_client import chat_completion, resolve_endpoint
+
+    _, api_key, _ = resolve_endpoint(config)
+    if not api_key:
         raise AgentError(
             "The online LLM backend is configured without API credentials; "
             "set the API key in Settings or switch to offline mode."
         )
 
     try:
-        import openai
-    except ImportError as exc:  # pragma: no cover - dependency availability
-        raise AgentError("openai package is not available in this environment.") from exc
-
-    openai.api_key = config.llm_api_key
-    if config.llm_api_base:
-        openai.api_base = config.llm_api_base
-
-    try:
-        response = openai.ChatCompletion.create(
-            model=config.llm_model,
-            messages=messages,
-            functions=tools,
-            function_call="auto",
-            temperature=0,
-        )
-        choices = response["choices"]
-        message = choices[0]["message"]
+        message = chat_completion(messages=messages, tools=tools, config=config)
     except AgentError:
         raise
     except Exception as exc:  # pragma: no cover - network/provider failures
         raise AgentError(f"Online LLM request failed: {exc}") from exc
 
     content = str(message.get("content") or "")
-    function_call = message.get("function_call")
-    if not function_call:
+    tool_calls = message.get("tool_calls") or []
+    if not tool_calls:
         parsed = parse_agent_tool_response(content)
         return parsed, content
 
-    name = str(function_call.get("name") or "").strip()
-    arguments = _coerce_arguments(function_call.get("arguments"))
+    function = (tool_calls[0] or {}).get("function") or {}
+    name = str(function.get("name") or "").strip()
+    arguments = _coerce_arguments(function.get("arguments"))
     if not name or arguments is None:
         return None, content
     return AgentToolCall(name=name, arguments=arguments), content

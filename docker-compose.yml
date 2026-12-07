@@ -32,9 +32,10 @@ services:
     environment:
       REFDATA_DATABASE_URL: postgresql+psycopg://refdata:refdata@db:5432/refdata
       REFDATA_CORS_ORIGINS: http://localhost:5274,http://127.0.0.1:5274
-      REFDATA_LLM_MODE: offline
-      REFDATA_LLM_MODEL: smollm:135m
-      REFDATA_LLM_API_BASE: http://ollama:11434
+      REFDATA_LLM_MODE: online
+      REFDATA_LLM_MODEL: ${LLM_MODEL:-deeprelay/deepseek-v4.1-flash}
+      REFDATA_LLM_API_BASE: ${LLM_API_BASE_URL:-https://api.deeprelay.ai/v1}
+      REFDATA_LLM_API_KEY: ${LLM_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

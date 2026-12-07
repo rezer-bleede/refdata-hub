@@ -55,10 +55,16 @@ class Settings(BaseSettings):
         description="Controls whether the semantic matcher uses an online or offline LLM.",
     )
     llm_model: str | None = Field(
-        default="gpt-3.5-turbo", description="LLM model identifier when matcher_backend is 'llm'."
+        default="deeprelay/deepseek-v4.1-flash",
+        description="LLM model identifier when matcher_backend is 'llm'.",
     )
     llm_api_base: str | None = Field(
-        default=None, description="Optional override for the LLM API base URL."
+        default="https://api.deeprelay.ai/v1",
+        description="OpenAI-compatible LLM API base URL.",
+    )
+    llm_api_key: str | None = Field(
+        default=None,
+        description="LLM API key when no persisted SystemConfig key is set.",
     )
     top_k: int = Field(
         default=5, ge=1, le=20, description="Maximum number of match candidates to return."

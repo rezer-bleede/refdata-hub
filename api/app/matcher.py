@@ -80,27 +80,19 @@ class SemanticMatcher:
         return self._rank_with_openai(raw_text) or self._rank_with_lexical(raw_text)
 
     def _rank_with_openai(self, raw_text: str) -> List[MatchCandidate]:
-        """Call an OpenAI-compatible API to score candidates."""
+        """Call the shared OpenAI-compatible LLM client to score candidates."""
 
-        if not self.config.llm_api_key or not self.config.llm_model:
+        from .llm_client import chat_completion, resolve_endpoint
+
+        _, api_key, _ = resolve_endpoint(self.config)
+        if not api_key:
             LOGGER.warning("LLM backend configured without API credentials; falling back to name similarity")
             return []
-
-        try:
-            import openai
-        except ImportError:  # pragma: no cover - dependency missing in some environments
-            LOGGER.warning("openai package not available; falling back to name similarity")
-            return []
-
-        openai.api_key = self.config.llm_api_key
-        if self.config.llm_api_base:
-            openai.api_base = self.config.llm_api_base
 
         prompt = self._build_llm_prompt(raw_text)
 
         try:
-            response = openai.ChatCompletion.create(
-                model=self.config.llm_model,
+            message = chat_completion(
                 messages=[
                     {
                         "role": "system",
@@ -108,9 +100,9 @@ class SemanticMatcher:
                     },
                     {"role": "user", "content": prompt},
                 ],
-                temperature=0,
+                config=self.config,
             )
-            content = response["choices"][0]["message"]["content"]
+            content = str(message.get("content") or "")
         except Exception as exc:  # pragma: no cover - network/LLM errors not under test
             LOGGER.warning("LLM ranking failed: %s", exc)
             return []
