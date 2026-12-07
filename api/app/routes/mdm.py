@@ -50,6 +50,8 @@ from ..services.mdm import (
     validate_attributes,
     validate_entity_config,
 )
+from ..services.audit import record_event
+from ..services.auth import Principal, get_principal
 
 router = APIRouter(prefix="/mdm", tags=["master data management"])
 T = TypeVar("T")
@@ -141,6 +143,8 @@ def delete_entity(code: str, session: Session = Depends(get_session)) -> Respons
 def list_records(
     entity_code: Optional[str] = None,
     include_merged: bool = False,
+    limit: Optional[int] = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
 ) -> list[MasterRecord]:
     query = select(MasterRecord)
@@ -148,7 +152,12 @@ def list_records(
         query = query.where(MasterRecord.entity_code == entity_code)
     if not include_merged:
         query = query.where(MasterRecord.status == "active")
-    return list(session.exec(query.order_by(MasterRecord.id.desc())).all())
+    query = query.order_by(MasterRecord.id.desc())
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    return list(session.exec(query).all())
 
 
 @router.post("/records", response_model=MasterRecordRead, status_code=status.HTTP_201_CREATED)
@@ -243,6 +252,8 @@ def ingest_source_records(
 def list_source_records(
     entity_code: Optional[str] = None,
     status_filter: Optional[str] = Query(default=None, alias="status"),
+    limit: Optional[int] = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
 ) -> list[SourceRecord]:
     query = select(SourceRecord)
@@ -250,7 +261,12 @@ def list_source_records(
         query = query.where(SourceRecord.entity_code == entity_code)
     if status_filter:
         query = query.where(SourceRecord.status == status_filter)
-    return list(session.exec(query.order_by(SourceRecord.updated_at.desc())).all())
+    query = query.order_by(SourceRecord.updated_at.desc())
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    return list(session.exec(query).all())
 
 
 @router.post("/source-records/{source_record_id}/suggestions", response_model=MDMSuggestionResponse)
@@ -305,6 +321,7 @@ def approve_source_record(
     source_record_id: int,
     payload: SourceRecordApprove,
     session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
 ) -> SourceRecord:
     source = session.get(SourceRecord, source_record_id)
     if not source:
@@ -330,11 +347,23 @@ def approve_source_record(
     session.add(source)
     session.commit()
     session.refresh(source)
+    record_event(
+        session,
+        principal,
+        "source_record.approve",
+        resource_type="source_record",
+        resource_id=source.id,
+        detail={"master_record_id": master_id, "entity_code": source.entity_code},
+    )
     return source
 
 
 @router.post("/source-records/{source_record_id}/reject", response_model=SourceRecordRead)
-def reject_source_record(source_record_id: int, session: Session = Depends(get_session)) -> SourceRecord:
+def reject_source_record(
+    source_record_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
+) -> SourceRecord:
     source = session.get(SourceRecord, source_record_id)
     if not source:
         raise HTTPException(status_code=404, detail="Source record not found")
@@ -346,22 +375,46 @@ def reject_source_record(source_record_id: int, session: Session = Depends(get_s
     session.add(source)
     session.commit()
     session.refresh(source)
+    record_event(
+        session,
+        principal,
+        "source_record.reject",
+        resource_type="source_record",
+        resource_id=source.id,
+        detail={"entity_code": source.entity_code},
+    )
     return source
 
 
 @router.post("/records/{record_id}/merge", response_model=MasterRecordRead)
 def merge_master_record(
-    record_id: int, payload: MasterRecordMerge, session: Session = Depends(get_session)
+    record_id: int,
+    payload: MasterRecordMerge,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
 ) -> MasterRecord:
     loser = _record(session, record_id)
     survivor = _record(session, payload.survivor_id)
     entity = _entity(session, loser.entity_code)
     result = _translate_mdm_error(merge_records, session, loser, survivor, entity)
-    return result["survivor"]
+    merged = result["survivor"]
+    record_event(
+        session,
+        principal,
+        "master_record.merge",
+        resource_type="master_record",
+        resource_id=merged.id,
+        detail={"merged_record_id": loser.id, "survivor_id": merged.id},
+    )
+    return merged
 
 
 @router.post("/records/{record_id}/unmerge", response_model=MasterRecordRead)
-def unmerge_master_record(record_id: int, session: Session = Depends(get_session)) -> MasterRecord:
+def unmerge_master_record(
+    record_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
+) -> MasterRecord:
     loser = _record(session, record_id)
     if not loser.merged_into_id:
         raise HTTPException(status_code=409, detail="Record is not merged")
@@ -378,6 +431,14 @@ def unmerge_master_record(record_id: int, session: Session = Depends(get_session
         raise HTTPException(status_code=409, detail="Active merge history not found")
     _translate_mdm_error(unmerge_record, session, history, loser, survivor)
     session.refresh(loser)
+    record_event(
+        session,
+        principal,
+        "master_record.unmerge",
+        resource_type="master_record",
+        resource_id=loser.id,
+        detail={"survivor_id": survivor.id},
+    )
     return loser
 
 

@@ -69,6 +69,24 @@ class Settings(BaseSettings):
     top_k: int = Field(
         default=5, ge=1, le=20, description="Maximum number of match candidates to return."
     )
+    auth_mode: Literal["off", "optional", "required"] = Field(
+        default="off",
+        description=(
+            "API token enforcement: off ignores scopes, optional enforces a "
+            "presented token, required rejects anonymous requests."
+        ),
+    )
+    agent_name: str = Field(
+        default="refdata-harmonizer",
+        description="Principal name recorded for in-app agent actions.",
+    )
+    agent_scopes: str = Field(
+        default="read,write,propose",
+        description=(
+            "Comma separated scopes granted to the in-app agent. Add approve "
+            "and admin for full autonomous parity."
+        ),
+    )
 
     model_config = SettingsConfigDict(
         env_file=".env",

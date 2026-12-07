@@ -509,6 +509,7 @@ class AgentToolInfo(BaseModel):
     name: str
     description: str
     parameters: Dict[str, Any] = Field(default_factory=dict)
+    scope: Optional[str] = None
 
 
 class MasterEntityBase(BaseModel):
@@ -656,3 +657,90 @@ class EntityQualityReport(BaseModel):
 class MDMAgentRequest(BaseModel):
     source_record_id: int = Field(..., gt=0)
     max_steps: Optional[int] = Field(default=None, ge=1, le=20)
+
+
+class ApiTokenCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    actor_type: Literal["human", "agent", "service"] = "agent"
+    scopes: List[str] = Field(default_factory=lambda: ["read"])
+    expires_days: Optional[int] = Field(default=None, ge=1, le=3650)
+
+
+class ApiTokenRead(BaseModel):
+    id: int
+    name: str
+    token_prefix: str
+    actor_type: str
+    scopes: List[str]
+    active: bool
+    expires_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ApiTokenCreated(ApiTokenRead):
+    token: str
+
+
+class PrincipalRead(BaseModel):
+    name: str
+    actor_type: str
+    scopes: List[str]
+
+
+class AuditEventRead(BaseModel):
+    id: int
+    actor_type: str
+    actor_id: str
+    action: str
+    resource_type: Optional[str] = None
+    resource_id: Optional[str] = None
+    detail: Dict[str, Any] = Field(default_factory=dict)
+    run_id: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentRunRead(BaseModel):
+    id: int
+    thread_id: str
+    mode: str
+    principal: str
+    status: str
+    input: Dict[str, Any] = Field(default_factory=dict)
+    result: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CanonicalImportRow(BaseModel):
+    dimension: str = Field(..., min_length=1)
+    canonical_label: str = Field(..., min_length=1)
+    description: Optional[str] = None
+    attributes: Dict[str, Any] = Field(default_factory=dict)
+
+
+class CanonicalImportRequest(BaseModel):
+    rows: List[CanonicalImportRow] = Field(..., min_length=1, max_length=5000)
+    duplicate_strategy: Literal["skip", "update"] = "skip"
+
+
+class ValueMappingImportRow(BaseModel):
+    source_connection_id: Optional[int] = Field(default=None, gt=0)
+    source_table: str = Field(..., min_length=1, max_length=500)
+    source_field: str = Field(..., min_length=1, max_length=500)
+    raw_value: str = Field(..., min_length=1, max_length=2000)
+    canonical_id: int = Field(..., gt=0)
+    status: Literal["approved", "pending", "rejected"] = "approved"
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    suggested_label: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ValueMappingImportRequest(BaseModel):
+    default_connection_id: Optional[int] = Field(default=None, gt=0)
+    rows: List[ValueMappingImportRow] = Field(..., min_length=1, max_length=5000)

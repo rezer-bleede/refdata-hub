@@ -47,6 +47,7 @@ from ..schemas import (
     ValueMappingClusterReview,
     ValueMappingClusterReviewResult,
     ValueMappingExpanded,
+    ValueMappingImportRequest,
     ValueMappingImportResult,
     ValueMappingRead,
     ValueMappingUpdate,
@@ -60,6 +61,8 @@ from ..services.source_connections import (
     settings_from_payload,
     test_connection as service_test_connection,
 )
+from ..services.audit import record_event
+from ..services.auth import Principal, get_principal
 
 
 router = APIRouter(prefix="/source", tags=["source"])
@@ -858,12 +861,14 @@ def update_value_mapping(
     mapping_id: int,
     payload: ValueMappingUpdate,
     session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
 ) -> ValueMapping:
     _require_connection(session, connection_id)
     mapping = session.get(ValueMapping, mapping_id)
     if not mapping or mapping.source_connection_id != connection_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Value mapping not found")
 
+    previous_status = mapping.status
     data = payload.model_dump(exclude_unset=True)
     canonical_id = data.get("canonical_id")
     if canonical_id is not None and not session.get(CanonicalValue, canonical_id):
@@ -876,6 +881,19 @@ def update_value_mapping(
     session.add(mapping)
     session.commit()
     session.refresh(mapping)
+    if mapping.status != previous_status and mapping.status in {"approved", "rejected"}:
+        record_event(
+            session,
+            principal,
+            f"mapping.{mapping.status}",
+            resource_type="value_mapping",
+            resource_id=mapping.id,
+            detail={
+                "raw_value": mapping.raw_value,
+                "canonical_id": mapping.canonical_id,
+                "previous_status": previous_status,
+            },
+        )
     return mapping
 
 
@@ -887,6 +905,7 @@ def review_value_mapping_cluster(
     connection_id: int,
     payload: ValueMappingClusterReview,
     session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
 ) -> ValueMappingClusterReviewResult:
     """Apply an explicit reviewer decision to pending rows in one evidence cluster."""
 
@@ -915,6 +934,14 @@ def review_value_mapping_cluster(
         record.touch()
         session.add(record)
     session.commit()
+    record_event(
+        session,
+        principal,
+        f"mapping.{payload.status}",
+        resource_type="value_mapping_cluster",
+        resource_id=payload.cluster_id,
+        detail={"updated": len(matched)},
+    )
     return ValueMappingClusterReviewResult(
         cluster_id=payload.cluster_id,
         status=payload.status,
@@ -927,21 +954,41 @@ def review_value_mapping_cluster(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def delete_value_mapping(
-    connection_id: int, mapping_id: int, session: Session = Depends(get_session)
+    connection_id: int,
+    mapping_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
 ) -> Response:
     _require_connection(session, connection_id)
     mapping = session.get(ValueMapping, mapping_id)
     if not mapping or mapping.source_connection_id != connection_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Value mapping not found")
 
+    raw_value = mapping.raw_value
     session.delete(mapping)
     session.commit()
+    record_event(
+        session,
+        principal,
+        "mapping.delete",
+        resource_type="value_mapping",
+        resource_id=mapping_id,
+        detail={"raw_value": raw_value},
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/value-mappings", response_model=List[ValueMappingExpanded])
-def list_all_value_mappings(session: Session = Depends(get_session)) -> List[ValueMappingExpanded]:
+def list_all_value_mappings(
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+) -> List[ValueMappingExpanded]:
     statement = select(ValueMapping)
+    if offset:
+        statement = statement.offset(offset)
+    if limit is not None:
+        statement = statement.limit(limit)
     records = session.exec(statement).all()
     canonical_by_id = _canonical_lookup(
         session, {record.canonical_id for record in records}
@@ -1148,4 +1195,73 @@ async def import_value_mappings(
 
     session.commit()
 
+    return ValueMappingImportResult(created=created, updated=updated, errors=errors)
+
+
+@router.post(
+    "/value-mappings/import-json",
+    response_model=ValueMappingImportResult,
+)
+def import_value_mappings_json(
+    payload: ValueMappingImportRequest, session: Session = Depends(get_session)
+) -> ValueMappingImportResult:
+    """Bulk upsert value mappings from a JSON row array."""
+
+    connections = {
+        connection.id: connection
+        for connection in session.exec(select(SourceConnection)).all()
+        if connection.id is not None
+    }
+    canonicals = {
+        canonical.id: canonical
+        for canonical in session.exec(select(CanonicalValue)).all()
+        if canonical.id is not None
+    }
+
+    created = 0
+    updated = 0
+    errors: list[str] = []
+
+    for index, row in enumerate(payload.rows, start=1):
+        connection_id = row.source_connection_id or payload.default_connection_id
+        if connection_id is None:
+            errors.append(
+                f"Row {index}: source_connection_id is required when no default is provided."
+            )
+            continue
+        if connection_id not in connections:
+            errors.append(f"Row {index}: connection {connection_id} does not exist.")
+            continue
+        if row.canonical_id not in canonicals:
+            errors.append(
+                f"Row {index}: canonical value {row.canonical_id} was not found."
+            )
+            continue
+
+        data = row.model_dump(exclude={"source_connection_id"})
+        data["source_connection_id"] = connection_id
+        existing = session.exec(
+            select(ValueMapping).where(
+                and_(
+                    ValueMapping.source_connection_id == connection_id,
+                    ValueMapping.source_table == row.source_table,
+                    ValueMapping.source_field == row.source_field,
+                    ValueMapping.raw_value == row.raw_value,
+                )
+            )
+        ).first()
+        if existing:
+            for key, value in data.items():
+                setattr(existing, key, value)
+            existing.touch()
+            session.add(existing)
+            updated += 1
+            continue
+
+        mapping = ValueMapping(**data)
+        mapping.touch()
+        session.add(mapping)
+        created += 1
+
+    session.commit()
     return ValueMappingImportResult(created=created, updated=updated, errors=errors)

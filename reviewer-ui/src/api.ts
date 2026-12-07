@@ -44,6 +44,8 @@ import type {
   MergeHistoryEntry,
 } from './types';
 
+import { getApiToken } from './authToken';
+
 const fallbackBaseUrl = () => {
   if (typeof window === 'undefined') {
     return 'http://localhost:8000';
@@ -101,10 +103,18 @@ async function performRequest(path: string, init?: RequestInit): Promise<Request
   const method = init?.method ?? 'GET';
   const url = buildRequestUrl(API_BASE_URL, path);
 
+  const headers = new Headers(init?.headers ?? undefined);
+  const token = getApiToken();
+  let requestInit = init;
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+    requestInit = { ...init, headers };
+  }
+
   console.debug(`[api] ${method} ${url}`);
 
   try {
-    const response = await fetch(url, init);
+    const response = await fetch(url, requestInit);
     return { response, url, method };
   } catch (error) {
     console.error(`[api] ${method} ${url} network error`, error);

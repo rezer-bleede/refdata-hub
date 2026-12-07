@@ -64,6 +64,7 @@ In inconsistent multi-system environments, raw reference values—such as countr
 
 - 🔎 **Conservative Name Matching:** Rank likely matches with RapidFuzz character and token-order similarity; exact mappings are reviewed and approved by a human. Optional LLM ranking is opt-in.
 - 🛡️ **Human-in-the-Loop Curation:** A streamlined dashboard for data stewards and reviewers to inspect confidence scores, approve auto-suggestions, or manually map complex edge cases.
+- 🤖 **Agent-Native Access:** Hashed API tokens with scopes, an MCP endpoint at `/mcp`, JSON bulk imports, an attributed audit trail, and a built-in agent that can complete approvals autonomously when granted the `approve`/`admin` scopes.
 - 🔗 **Source System Connectors:** Connect directly to upstream databases — PostgreSQL, MySQL, ClickHouse, Snowflake, SQL Server, Oracle, MongoDB, SQLite, DuckDB, or a generic SQL driver — inspect live schemas, and sample unstandardized values in real time.
 - 📐 **Canonical Library & Custom Schemas:** Define flexible reference dimensions with custom JSON metadata schemas (e.g., ISO codes, regional attributes, sorting priority).
 - 📊 **Match Insights & Coverage Analytics:** Track overall harmonization health, percentage of standardized values, and unmapped raw value frequencies across source systems.

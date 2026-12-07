@@ -173,6 +173,7 @@ nav:
 
   - System:
       - Settings: settings.md
+      - Agent Mode: agent-mode.md
 
   - Reference:
       - Architecture: architecture.md

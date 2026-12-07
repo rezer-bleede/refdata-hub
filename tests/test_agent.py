@@ -100,6 +100,13 @@ def test_tools_endpoint_lists_agent_tools(client_and_engine) -> None:
         "list_dimensions",
         "propose_mapping",
         "flag_for_review",
+        "list_pending_mappings",
+        "approve_mapping",
+        "reject_mapping",
+        "create_canonical_value",
+        "update_canonical_value",
+        "delete_canonical_value",
+        "update_config",
         "finish",
     }
 

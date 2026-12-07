@@ -138,6 +138,33 @@ export REFDATA_LLM_API_BASE="https://your-llm-endpoint.com/v1"
 export REFDATA_LLM_API_KEY="your-custom-api-key"
 ```
 
+#### Agent & Authentication Configuration
+
+| Variable | Required | Default | Description |
+|----------|-----------|----------|-------------|
+| `REFDATA_AUTH_MODE` | No | off | Token enforcement: `off`, `optional`, or `required` |
+| `REFDATA_AGENT_NAME` | No | refdata-harmonizer | Actor name recorded for in-app agent actions |
+| `REFDATA_AGENT_SCOPES` | No | read,write,propose | Scopes granted to the in-app agent; add `approve`/`admin` for autonomous decisions |
+| `REFDATA_AGENT_APPROVAL` | No | - | Set to `on` to pause mutating agent proposals at a human interrupt |
+| `REFDATA_AGENT_CHECKPOINT_DSN` | No | - | PostgreSQL DSN for durable LangGraph checkpoints |
+
+**Examples:**
+
+**Agent-native deployment (tokens required, full autonomy):**
+```bash
+export REFDATA_AUTH_MODE="required"
+export REFDATA_AGENT_SCOPES="read,write,propose,approve,admin"
+```
+
+**Human review only (default):**
+```bash
+export REFDATA_AUTH_MODE="off"
+export REFDATA_AGENT_SCOPES="read,write,propose"
+```
+
+Tokens are created with the CLI (`python -m app.cli tokens create ...`) or the
+admin token API. See [Agent Mode](agent-mode.md) for scopes, MCP access, and examples.
+
 #### Logging Configuration
 
 | Variable | Required | Default | Description |

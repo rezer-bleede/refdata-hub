@@ -4,14 +4,22 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import Dimension, MasterEntity, SourceConnection, SourceRecord, SystemConfig
+from ..models import (
+    AgentRun,
+    Dimension,
+    MasterEntity,
+    SourceConnection,
+    SourceRecord,
+    SystemConfig,
+)
 from ..schemas import (
     AgentHarmonizeRequest,
     AgentResumeRequest,
+    AgentRunRead,
     AgentRunResult,
     AgentToolInfo,
     AnalyticsRequest,
@@ -20,7 +28,14 @@ from ..schemas import (
     CopilotResult,
     MDMAgentRequest,
 )
-from ..services.agent import AGENT_TOOLS, MDM_AGENT_TOOLS, AgentEngine, AgentSourceContext
+from ..services.agent import (
+    AGENT_TOOLS,
+    MDM_AGENT_TOOLS,
+    AgentEngine,
+    AgentSourceContext,
+    agent_principal,
+)
+from ..services.auth import SCOPES
 from ..services.analytics_agent import AnalyticsEngine, analytics_enabled
 from ..services.copilot import CopilotEngine
 
@@ -43,6 +58,7 @@ def list_agent_tools() -> List[AgentToolInfo]:
             name=tool["name"],
             description=tool["description"],
             parameters=tool["parameters"],
+            scope=tool.get("scope"),
         )
         for tool in AGENT_TOOLS
     ]
@@ -57,6 +73,7 @@ def list_mdm_agent_tools() -> List[AgentToolInfo]:
             name=tool["name"],
             description=tool["description"],
             parameters=tool["parameters"],
+            scope=tool.get("scope"),
         )
         for tool in MDM_AGENT_TOOLS
     ]
@@ -64,9 +81,11 @@ def list_mdm_agent_tools() -> List[AgentToolInfo]:
 
 @router.post("/mdm/harmonize", response_model=AgentRunResult)
 def harmonize_master_record(
-    payload: MDMAgentRequest, session: Session = Depends(get_session)
+    payload: MDMAgentRequest,
+    request: Request,
+    session: Session = Depends(get_session),
 ) -> AgentRunResult:
-    """Run an advisory LLM tool loop for a source-record crosswalk row."""
+    """Run an LLM tool loop for a source-record crosswalk row."""
 
     source = session.get(SourceRecord, payload.source_record_id)
     if not source:
@@ -77,20 +96,26 @@ def harmonize_master_record(
         select(MasterEntity).where(MasterEntity.code == source.entity_code)
     ).first():
         raise HTTPException(status_code=404, detail="Master entity type not found")
-    return AgentEngine(session=session, config=_get_config(session)).run_master_record(
-        source.id or 0, max_steps=payload.max_steps
-    )
+    return AgentEngine(
+        session=session,
+        config=_get_config(session),
+        principal=agent_principal(request.app.state.settings),
+    ).run_master_record(source.id or 0, max_steps=payload.max_steps)
 
 
 @router.post("/resume", response_model=AgentRunResult)
 def resume_agent_run(
-    payload: AgentResumeRequest, session: Session = Depends(get_session)
+    payload: AgentResumeRequest,
+    request: Request,
+    session: Session = Depends(get_session),
 ) -> AgentRunResult:
     """Resume a harmonization run paused at a reviewer-approval interrupt."""
 
-    return AgentEngine(session=session, config=_get_config(session)).resume(
-        payload.thread_id, approved=payload.approved
-    )
+    return AgentEngine(
+        session=session,
+        config=_get_config(session),
+        principal=agent_principal(request.app.state.settings),
+    ).resume(payload.thread_id, approved=payload.approved)
 
 
 @router.post("/copilot", response_model=CopilotResult)
@@ -130,7 +155,9 @@ def analytics_chat(
 
 @router.post("/harmonize", response_model=List[AgentRunResult])
 def harmonize_values(
-    payload: AgentHarmonizeRequest, session: Session = Depends(get_session)
+    payload: AgentHarmonizeRequest,
+    request: Request,
+    session: Session = Depends(get_session),
 ) -> List[AgentRunResult]:
     """Run the advisory harmonization agent over one or more raw values."""
 
@@ -165,7 +192,11 @@ def harmonize_values(
 
     source_context = _resolve_source_context(session, payload)
 
-    engine = AgentEngine(session=session, config=config)
+    engine = AgentEngine(
+        session=session,
+        config=config,
+        principal=agent_principal(request.app.state.settings),
+    )
     return [
         engine.run(
             value,
@@ -207,3 +238,70 @@ def _resolve_source_context(
         source_table=payload.source_table or "",
         source_field=payload.source_field or "",
     )
+
+
+@router.get("/manifest")
+def agent_manifest(
+    request: Request, session: Session = Depends(get_session)
+) -> dict:
+    """Machine-readable capability description for external agents."""
+
+    settings = request.app.state.settings
+    principal = agent_principal(settings)
+    return {
+        "name": "RefData Hub",
+        "version": "0.1.0",
+        "auth_mode": settings.auth_mode,
+        "scopes": sorted(SCOPES),
+        "mcp_url": "/mcp",
+        "openapi_url": "/openapi.json",
+        "agent": {
+            "name": principal.name,
+            "scopes": sorted(principal.scopes),
+        },
+        "tools": {
+            "values": [
+                {
+                    "name": tool["name"],
+                    "scope": tool.get("scope"),
+                    "description": tool["description"],
+                }
+                for tool in AGENT_TOOLS
+            ],
+            "mdm": [
+                {
+                    "name": tool["name"],
+                    "scope": tool.get("scope"),
+                    "description": tool["description"],
+                }
+                for tool in MDM_AGENT_TOOLS
+            ],
+        },
+    }
+
+
+@router.get("/runs", response_model=List[AgentRunRead])
+def list_agent_runs(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+) -> List[AgentRun]:
+    query = (
+        select(AgentRun)
+        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(session.exec(query).all())
+
+
+@router.get("/runs/{thread_id}", response_model=AgentRunRead)
+def get_agent_run(
+    thread_id: str, session: Session = Depends(get_session)
+) -> AgentRun:
+    run = session.exec(
+        select(AgentRun).where(AgentRun.thread_id == thread_id)
+    ).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="Agent run not found")
+    return run

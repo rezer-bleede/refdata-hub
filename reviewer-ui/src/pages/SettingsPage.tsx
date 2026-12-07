@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Card, Col, Form, Spinner } from '../components/ui';
 
+import { getApiToken, setApiToken } from '../authToken';
 import { updateConfig } from '../api';
 import { useAppState } from '../state/AppStateContext';
 import type { ToastMessage } from '../types';
@@ -13,6 +14,22 @@ const SettingsPage = ({ onToast }: SettingsPageProps) => {
   const { config, setConfig, isLoading } = useAppState();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState(() => getApiToken() ?? '');
+
+  const handleTokenSave = () => {
+    const token = tokenDraft.trim();
+    setApiToken(token || null);
+    onToast({
+      type: 'success',
+      content: token ? 'API token saved for this browser.' : 'API token cleared.',
+    });
+  };
+
+  const handleTokenClear = () => {
+    setTokenDraft('');
+    setApiToken(null);
+    onToast({ type: 'success', content: 'API token cleared.' });
+  };
 
   const handleChange = (key: string, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -173,6 +190,49 @@ const SettingsPage = ({ onToast }: SettingsPageProps) => {
           ) : (
             <p className="text-text-tertiary mb-0">Configuration is still loading.</p>
           )}
+        </Card.Body>
+      </Card>
+      <Card className="card-section">
+        <Card.Body className="flex flex-col gap-4">
+          <div>
+            <Card.Title as="h2" className="section-heading text-lg mb-2">
+              Agent access
+            </Card.Title>
+            <Card.Text className="text-text-tertiary mb-0">
+              Optional bearer token for deployments with authentication enabled. It is stored in
+              this browser and sent with every API request.
+            </Card.Text>
+          </div>
+          <Form
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleTokenSave();
+            }}
+            className="grid grid-cols-12 gap-3"
+          >
+            <Form.Group as={Col} md={8} controlId="settings-api-token">
+              <Form.Label>API token</Form.Label>
+              <Form.Control
+                type="password"
+                placeholder="rdh_…"
+                autoComplete="off"
+                value={tokenDraft}
+                onChange={(event) => setTokenDraft(event.target.value)}
+              />
+              <Form.Text className="text-text-tertiary">
+                Scopes decide what the token may do. Leave empty when the API runs with
+                authentication off.
+              </Form.Text>
+            </Form.Group>
+            <Col xs={12} md={4} className="flex items-end justify-end gap-2">
+              <Button type="submit" variant="primary">
+                Save token
+              </Button>
+              <Button type="button" variant="secondary" onClick={handleTokenClear}>
+                Clear
+              </Button>
+            </Col>
+          </Form>
         </Card.Body>
       </Card>
     </div>

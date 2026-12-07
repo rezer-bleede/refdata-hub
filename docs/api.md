@@ -16,7 +16,15 @@ http://localhost:8000/docs
 
 ## Authentication
 
-Currently, the API does not require authentication. Future versions will support role-based access control for reviewers, administrators, and consumers.
+The API accepts optional bearer tokens. Enforcement is controlled by
+`REFDATA_AUTH_MODE` (`off`, `optional`, or `required`; default `off`). Tokens
+carry scopes (`read`, `write`, `propose`, `approve`, `admin`) and an actor type,
+and every decision is attributed in the audit log. See
+[Agent Mode](agent-mode.md) for token creation, MCP access, and the built-in
+agent's autonomy settings.
+
+When authentication is off, requests are served anonymously with full access,
+which keeps the Reviewer UI working unchanged.
 
 ## Response Format
 

@@ -36,6 +36,9 @@ services:
       REFDATA_LLM_MODEL: ${LLM_MODEL:-deeprelay/deepseek-v4.1-flash}
       REFDATA_LLM_API_BASE: ${LLM_API_BASE_URL:-https://api.deeprelay.ai/v1}
       REFDATA_LLM_API_KEY: ${LLM_API_KEY:-}
+      REFDATA_AUTH_MODE: ${REFDATA_AUTH_MODE:-off}
+      REFDATA_AGENT_NAME: ${REFDATA_AGENT_NAME:-refdata-harmonizer}
+      REFDATA_AGENT_SCOPES: ${REFDATA_AGENT_SCOPES:-read,write,propose}
     depends_on:
       db:
         condition: service_healthy

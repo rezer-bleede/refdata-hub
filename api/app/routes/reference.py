@@ -9,7 +9,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import pandas as pd
 from fastapi import (
@@ -18,6 +18,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Response,
     UploadFile,
     status,
@@ -48,6 +49,7 @@ from ..schemas import (
     CanonicalValueCreate,
     CanonicalValueRead,
     CanonicalValueUpdate,
+    CanonicalImportRequest,
     CompanyAliasRead,
     CompanyIdentityRead,
     DimensionCreate,
@@ -72,6 +74,8 @@ from ..services.dimensions import (
     validate_attributes,
     validate_extra_fields,
 )
+from ..services.audit import record_event
+from ..services.auth import Principal, get_principal
 
 logger = logging.getLogger(__name__)
 
@@ -843,12 +847,20 @@ def _safe_str(value: Any) -> str | None:
 
 
 @router.get("/canonical", response_model=list[CanonicalValueRead])
-def list_canonical_values(session: Session = Depends(get_session)) -> list[CanonicalValue]:
+def list_canonical_values(
+    limit: Optional[int] = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+) -> list[CanonicalValue]:
     """Return all canonical values ordered by dimension and label."""
 
     statement = select(CanonicalValue).order_by(
         CanonicalValue.dimension, CanonicalValue.canonical_label
     )
+    if offset:
+        statement = statement.offset(offset)
+    if limit is not None:
+        statement = statement.limit(limit)
     results = session.exec(statement).all()
     logger.debug("Canonical values requested", extra={"count": len(results)})
     return results
@@ -1032,7 +1044,9 @@ def update_canonical_value(
 
 @router.delete("/canonical/{canonical_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_canonical_value(
-    canonical_id: int, session: Session = Depends(get_session)
+    canonical_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
 ) -> Response:
     """Remove a canonical value."""
 
@@ -1042,9 +1056,19 @@ def delete_canonical_value(
             status_code=status.HTTP_404_NOT_FOUND, detail="Canonical value not found"
         )
 
+    label = canonical.canonical_label
+    dimension = canonical.dimension
     remove_links_for_canonical(session, canonical_id)
     session.delete(canonical)
     session.commit()
+    record_event(
+        session,
+        principal,
+        "canonical.delete",
+        resource_type="canonical_value",
+        resource_id=canonical_id,
+        detail={"canonical_label": label, "dimension": dimension},
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -1189,11 +1213,23 @@ def update_dimension(
 
 
 @router.delete("/dimensions/{code}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_dimension(code: str, session: Session = Depends(get_session)) -> Response:
+def delete_dimension(
+    code: str,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(get_principal),
+) -> Response:
     dimension = require_dimension(session, code)
     ensure_dimension_can_be_removed(session, code)
     session.delete(dimension)
     session.commit()
+    record_event(
+        session,
+        principal,
+        "dimension.delete",
+        resource_type="dimension",
+        resource_id=code,
+        detail={"code": code},
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -1644,4 +1680,69 @@ async def import_canonical_values(
         updated=updated,
         duplicates=[],
         errors=errors,
+    )
+
+
+@router.post(
+    "/canonical/import-json",
+    response_model=BulkImportResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def import_canonical_json(
+    payload: CanonicalImportRequest, session: Session = Depends(get_session)
+) -> BulkImportResult:
+    """Bulk import canonical values from a JSON row array."""
+
+    created: list[CanonicalValueRead] = []
+    updated: list[CanonicalValueRead] = []
+    duplicates: list[BulkImportDuplicateRecord] = []
+    errors: list[str] = []
+
+    for index, row in enumerate(payload.rows, start=1):
+        try:
+            dimension = require_dimension(session, row.dimension)
+            attributes = validate_attributes(dimension, row.attributes)
+        except HTTPException as exc:
+            errors.append(f"Row {index}: {exc.detail}")
+            continue
+
+        existing = session.exec(
+            select(CanonicalValue).where(
+                CanonicalValue.dimension == dimension.code,
+                CanonicalValue.canonical_label == row.canonical_label,
+            )
+        ).first()
+        if existing:
+            if payload.duplicate_strategy == "update":
+                if row.description is not None:
+                    existing.description = row.description
+                existing.attributes = attributes
+                session.add(existing)
+                updated.append(CanonicalValueRead.model_validate(existing))
+            else:
+                duplicates.append(
+                    BulkImportDuplicateRecord(
+                        row_number=index,
+                        dimension=dimension.code,
+                        canonical_label=row.canonical_label,
+                        existing_value=CanonicalValueRead.model_validate(existing),
+                        incoming_description=row.description,
+                        incoming_attributes=attributes,
+                    )
+                )
+            continue
+
+        canonical = CanonicalValue(
+            dimension=dimension.code,
+            canonical_label=row.canonical_label,
+            description=row.description,
+            attributes=attributes,
+        )
+        session.add(canonical)
+        session.flush()
+        created.append(CanonicalValueRead.model_validate(canonical))
+
+    session.commit()
+    return BulkImportResult(
+        created=created, updated=updated, duplicates=duplicates, errors=errors
     )

@@ -422,3 +422,81 @@ class MergeHistory(SQLModel, table=True):
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc), nullable=False
     )
+
+
+class ApiToken(SQLModel, table=True):
+    """Hashed bearer token identifying a human, agent, or service principal."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(
+        index=True,
+        description="Human readable principal name.",
+        sa_column_kwargs={"unique": True},
+    )
+    token_hash: str = Field(
+        index=True,
+        description="SHA-256 digest of the bearer token; the token itself is never stored.",
+        sa_column_kwargs={"unique": True},
+    )
+    token_prefix: str = Field(description="Short display prefix for the token.")
+    actor_type: str = Field(
+        default="agent",
+        index=True,
+        description="Principal kind: human, agent, or service.",
+    )
+    scopes: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="Granted capability scopes.",
+    )
+    active: bool = Field(default=True, index=True)
+    expires_at: Optional[datetime] = None
+    last_used_at: Optional[datetime] = None
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+
+class AuditEvent(SQLModel, table=True):
+    """Attributed record of a decision or mutation made through the API."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    actor_type: str = Field(index=True)
+    actor_id: str = Field(index=True)
+    action: str = Field(index=True)
+    resource_type: Optional[str] = Field(default=None, index=True)
+    resource_id: Optional[str] = Field(default=None, index=True)
+    detail: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+    )
+    run_id: Optional[str] = Field(default=None, index=True)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc), nullable=False, index=True
+    )
+
+
+class AgentRun(SQLModel, table=True):
+    """Durable ledger row for one in-app agent execution."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    thread_id: str = Field(
+        index=True, sa_column_kwargs={"unique": True}, description="LangGraph thread id."
+    )
+    mode: str = Field(default="values")
+    principal: str = Field(default="agent")
+    input: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+    )
+    status: str = Field(default="running", index=True)
+    result: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+    )
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc), nullable=False
+    )
