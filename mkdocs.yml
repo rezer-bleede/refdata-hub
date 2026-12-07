@@ -175,6 +175,9 @@ nav:
       - Settings: settings.md
       - Agent Mode: agent-mode.md
 
+  - Writing:
+      - The Reviewer Is Optional: agentic-refdata-hub.md
+
   - Reference:
       - Architecture: architecture.md
       - Database Schema: database-schema.md
