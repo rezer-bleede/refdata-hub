@@ -9,8 +9,20 @@ from sqlmodel import Session, select
 
 from ..database import get_session
 from ..models import Dimension, MasterEntity, SourceConnection, SourceRecord, SystemConfig
-from ..schemas import AgentHarmonizeRequest, AgentRunResult, AgentToolInfo, MDMAgentRequest
+from ..schemas import (
+    AgentHarmonizeRequest,
+    AgentResumeRequest,
+    AgentRunResult,
+    AgentToolInfo,
+    AnalyticsRequest,
+    AnalyticsResult,
+    CopilotRequest,
+    CopilotResult,
+    MDMAgentRequest,
+)
 from ..services.agent import AGENT_TOOLS, MDM_AGENT_TOOLS, AgentEngine, AgentSourceContext
+from ..services.analytics_agent import AnalyticsEngine, analytics_enabled
+from ..services.copilot import CopilotEngine
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -68,6 +80,52 @@ def harmonize_master_record(
     return AgentEngine(session=session, config=_get_config(session)).run_master_record(
         source.id or 0, max_steps=payload.max_steps
     )
+
+
+@router.post("/resume", response_model=AgentRunResult)
+def resume_agent_run(
+    payload: AgentResumeRequest, session: Session = Depends(get_session)
+) -> AgentRunResult:
+    """Resume a harmonization run paused at a reviewer-approval interrupt."""
+
+    return AgentEngine(session=session, config=_get_config(session)).resume(
+        payload.thread_id, approved=payload.approved
+    )
+
+
+@router.post("/copilot", response_model=CopilotResult)
+def ops_copilot(
+    payload: CopilotRequest, session: Session = Depends(get_session)
+) -> CopilotResult:
+    """Diagnose ops state from Workbench/Dagu/ClickHouse probes (read-only
+    unless a proposed action is approved via /agent/copilot/resume)."""
+
+    return CopilotEngine(config=_get_config(session)).run(payload.question)
+
+
+@router.post("/copilot/resume", response_model=CopilotResult)
+def resume_copilot(
+    payload: AgentResumeRequest, session: Session = Depends(get_session)
+) -> CopilotResult:
+    """Approve or reject a copilot action proposed in an interrupted run."""
+
+    return CopilotEngine(config=_get_config(session)).resume(
+        payload.thread_id, approved=payload.approved
+    )
+
+
+@router.post("/analytics", response_model=AnalyticsResult)
+def analytics_chat(
+    payload: AnalyticsRequest, session: Session = Depends(get_session)
+) -> AnalyticsResult:
+    """Natural-language query over the gold schema (flag-gated, read-only)."""
+
+    if not analytics_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Analytics agent is disabled (set REFDATA_ANALYTICS_AGENT=on).",
+        )
+    return AnalyticsEngine(config=_get_config(session)).run(payload.question)
 
 
 @router.post("/harmonize", response_model=List[AgentRunResult])

@@ -464,10 +464,44 @@ class AgentStep(BaseModel):
 class AgentRunResult(BaseModel):
     raw_text: str
     dimension: str
-    status: Literal["completed", "incomplete", "error"]
+    status: Literal["completed", "incomplete", "error", "interrupted"]
     summary: Optional[str] = None
     steps: List[AgentStep] = Field(default_factory=list)
     suggested_canonical_id: Optional[int] = None
+    error: Optional[str] = None
+    thread_id: Optional[str] = None
+    pending_interrupt: Optional[Dict[str, Any]] = None
+
+
+class AgentResumeRequest(BaseModel):
+    thread_id: str
+    approved: bool = True
+
+
+class CopilotRequest(BaseModel):
+    question: str
+
+
+class CopilotResult(BaseModel):
+    status: Literal["completed", "incomplete", "error", "interrupted"]
+    summary: Optional[str] = None
+    observations: Dict[str, Any] = Field(default_factory=dict)
+    proposals: List[Dict[str, Any]] = Field(default_factory=list)
+    executed: List[Dict[str, Any]] = Field(default_factory=list)
+    error: Optional[str] = None
+    thread_id: Optional[str] = None
+    pending_interrupt: Optional[Dict[str, Any]] = None
+
+
+class AnalyticsRequest(BaseModel):
+    question: str
+
+
+class AnalyticsResult(BaseModel):
+    status: Literal["completed", "incomplete", "error"]
+    summary: Optional[str] = None
+    sql: Optional[str] = None
+    rows: List[Dict[str, Any]] = Field(default_factory=list)
     error: Optional[str] = None
 
 

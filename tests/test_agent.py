@@ -396,6 +396,80 @@ def test_offline_tool_response_parsing() -> None:
     assert parse_agent_tool_response("no json here") is None
     assert parse_agent_tool_response("") is None
 
+    nested = parse_agent_tool_response(
+        '{"function_call": {"name": "list_dimensions", "arguments": {}}}'
+    )
+    assert nested is not None
+    assert nested.name == "list_dimensions"
+
+    flat = parse_agent_tool_response('{"tool": "rank_matches", "raw_text": "x"}')
+    assert flat is not None
+    assert flat.arguments == {"raw_text": "x"}
+
+    # Malformed arguments must not be silently fabricated into {}.
+    assert parse_agent_tool_response('{"tool": "finish", "arguments": "{oops"}') is None
+    assert parse_agent_tool_response('{"tool": "finish", "arguments": "[1, 2]"}') is None
+    assert parse_agent_tool_response('{"tool": "finish", "arguments": 42}') is None
+
+
+def test_missing_required_argument_is_corrective_observation(
+    client_and_engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, engine = client_and_engine
+    monkeypatch.setattr(
+        agent_service,
+        "request_llm_turn",
+        ScriptedLLM(turns=[call("propose_mapping", raw_value="x")]),
+    )
+
+    response = client.post(
+        "/api/agent/harmonize",
+        json={"raw_text": "x", "dimension": "marital_status"},
+    )
+    assert response.status_code == 200
+    run = response.json()[0]
+    assert run["status"] == "completed"
+    error = run["steps"][0]["observation"]["error"]
+    assert "missing required argument" in error
+    assert "canonical_id" in error
+
+    with Session(engine) as session:
+        assert session.exec(select(RawValue)).all() == []
+
+
+def test_wrong_mode_tool_lists_only_available_tools(
+    client_and_engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _ = client_and_engine
+    monkeypatch.setattr(
+        agent_service,
+        "request_llm_turn",
+        ScriptedLLM(turns=[call("rank_master_matches")]),
+    )
+
+    response = client.post(
+        "/api/agent/harmonize",
+        json={"raw_text": "Single", "dimension": "marital_status"},
+    )
+    run = response.json()[0]
+    error = run["steps"][0]["observation"]["error"]
+    assert "Unknown tool 'rank_master_matches'" in error
+    assert "propose_mapping" in error
+    assert "propose_record_link" not in error
+
+
+def test_tool_registry_is_consistent(engine_setup) -> None:
+    engine, config = engine_setup
+    catalogued = {
+        tool["name"]
+        for tool in agent_service.AGENT_TOOLS + agent_service.MDM_AGENT_TOOLS
+    } - {"finish"}
+    with Session(engine) as session:
+        agent = AgentEngine(session=session, config=config)
+    assert set(agent._handlers) == catalogued
+    for name in catalogued:
+        assert set(agent_service._REQUIRED_ARGS[name]) <= agent_service._ALLOWED_ARGS[name]
+
 
 def test_online_turn_requires_credentials() -> None:
     settings = Settings(database_url="sqlite:///:memory:")
