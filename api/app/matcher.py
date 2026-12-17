@@ -82,7 +82,7 @@ class SemanticMatcher:
     def _rank_with_openai(self, raw_text: str) -> List[MatchCandidate]:
         """Call the shared OpenAI-compatible LLM client to score candidates."""
 
-        from .llm_client import chat_completion, resolve_endpoint
+        from .services.llm_client import chat_completion, resolve_endpoint
 
         _, api_key, _ = resolve_endpoint(self.config)
         if not api_key:
