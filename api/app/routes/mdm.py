@@ -51,7 +51,7 @@ from ..services.mdm import (
     validate_entity_config,
 )
 from ..services.audit import record_event
-from ..services.auth import Principal, get_principal
+from ..services.auth import Principal, get_principal, require_llm_access
 
 router = APIRouter(prefix="/mdm", tags=["master data management"])
 T = TypeVar("T")
@@ -269,7 +269,7 @@ def list_source_records(
     return list(session.exec(query).all())
 
 
-@router.post("/source-records/{source_record_id}/suggestions", response_model=MDMSuggestionResponse)
+@router.post("/source-records/{source_record_id}/suggestions", response_model=MDMSuggestionResponse, dependencies=[Depends(require_llm_access)])
 def suggest_source_record_matches(
     source_record_id: int, session: Session = Depends(get_session)
 ) -> MDMSuggestionResponse:

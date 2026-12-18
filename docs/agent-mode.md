@@ -27,6 +27,11 @@ shown once at creation; only its SHA-256 digest is stored.
   work.
 - `required` - every request under `/api` must carry a valid token.
 
+LLM-spending endpoints are stricter than the mode: the agent/copilot/analytics
+routes and the semantic matcher endpoints always require a real token (401 for
+anonymous), even with `off`, and are throttled per principal (429 with
+`Retry-After`). Inference is never anonymous.
+
 ## Creating a token
 
 Bootstrap the first token from the API container or a local environment:
@@ -142,3 +147,6 @@ import upserts on `(source_connection_id, source_table, source_field, raw_value)
 - Grant `admin` only to agents that must delete or reconfigure data.
 - Audit events are the source of truth for who approved what; do not share
   tokens between principals.
+- LLM endpoints require a token regardless of `REFDATA_AUTH_MODE`, and are
+  rate limited per principal; the limiter is process-local, so a gateway limit
+  is the real ceiling across workers.

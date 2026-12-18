@@ -55,8 +55,11 @@ class Settings(BaseSettings):
         description="Controls whether the semantic matcher uses an online or offline LLM.",
     )
     llm_model: str | None = Field(
-        default="deeprelay/deepseek-v4.1-flash",
-        description="LLM model identifier when matcher_backend is 'llm'.",
+        default=None,
+        description=(
+            "Pins an LLM model identifier when matcher_backend is 'llm'; "
+            "unset follows the newest deepseek-flash checkpoint from GET /models."
+        ),
     )
     llm_api_base: str | None = Field(
         default="https://api.deeprelay.ai/v1",

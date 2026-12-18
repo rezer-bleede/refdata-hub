@@ -35,7 +35,7 @@ from ..services.agent import (
     AgentSourceContext,
     agent_principal,
 )
-from ..services.auth import SCOPES
+from ..services.auth import SCOPES, require_llm_access
 from ..services.analytics_agent import AnalyticsEngine, analytics_enabled
 from ..services.copilot import CopilotEngine
 
@@ -79,7 +79,7 @@ def list_mdm_agent_tools() -> List[AgentToolInfo]:
     ]
 
 
-@router.post("/mdm/harmonize", response_model=AgentRunResult)
+@router.post("/mdm/harmonize", response_model=AgentRunResult, dependencies=[Depends(require_llm_access)])
 def harmonize_master_record(
     payload: MDMAgentRequest,
     request: Request,
@@ -103,7 +103,7 @@ def harmonize_master_record(
     ).run_master_record(source.id or 0, max_steps=payload.max_steps)
 
 
-@router.post("/resume", response_model=AgentRunResult)
+@router.post("/resume", response_model=AgentRunResult, dependencies=[Depends(require_llm_access)])
 def resume_agent_run(
     payload: AgentResumeRequest,
     request: Request,
@@ -118,7 +118,7 @@ def resume_agent_run(
     ).resume(payload.thread_id, approved=payload.approved)
 
 
-@router.post("/copilot", response_model=CopilotResult)
+@router.post("/copilot", response_model=CopilotResult, dependencies=[Depends(require_llm_access)])
 def ops_copilot(
     payload: CopilotRequest, session: Session = Depends(get_session)
 ) -> CopilotResult:
@@ -128,7 +128,7 @@ def ops_copilot(
     return CopilotEngine(config=_get_config(session)).run(payload.question)
 
 
-@router.post("/copilot/resume", response_model=CopilotResult)
+@router.post("/copilot/resume", response_model=CopilotResult, dependencies=[Depends(require_llm_access)])
 def resume_copilot(
     payload: AgentResumeRequest, session: Session = Depends(get_session)
 ) -> CopilotResult:
@@ -139,7 +139,7 @@ def resume_copilot(
     )
 
 
-@router.post("/analytics", response_model=AnalyticsResult)
+@router.post("/analytics", response_model=AnalyticsResult, dependencies=[Depends(require_llm_access)])
 def analytics_chat(
     payload: AnalyticsRequest, session: Session = Depends(get_session)
 ) -> AnalyticsResult:
@@ -153,7 +153,7 @@ def analytics_chat(
     return AnalyticsEngine(config=_get_config(session)).run(payload.question)
 
 
-@router.post("/harmonize", response_model=List[AgentRunResult])
+@router.post("/harmonize", response_model=List[AgentRunResult], dependencies=[Depends(require_llm_access)])
 def harmonize_values(
     payload: AgentHarmonizeRequest,
     request: Request,

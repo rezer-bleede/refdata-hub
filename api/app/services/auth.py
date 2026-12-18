@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Iterable, Optional
@@ -225,5 +226,41 @@ def enforce_access(
                 f"Principal '{principal.name}' lacks the '{scope}' scope "
                 f"required for {request.method} {request.url.path}."
             ),
+        )
+    return principal
+
+
+_LLM_WINDOW_SECONDS = 60
+_LLM_LIMIT = 30
+_llm_hits: dict[str, tuple[float, int]] = {}
+
+
+def require_llm_access(principal: Principal = Depends(get_principal)) -> Principal:
+    """Gate LLM-spending endpoints: authenticate the caller, then throttle.
+
+    Inference is never anonymous, even when ``REFDATA_AUTH_MODE=off``: a token
+    must be presented. The limiter is a process-local fixed window per
+    principal; a gateway rate limit is the real ceiling across workers.
+    """
+    if principal.name == "anonymous":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="API token required for LLM endpoints.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    key = f"{principal.actor_type}:{principal.token_id or principal.name}"
+    now = time.monotonic()
+    start, count = _llm_hits.get(key, (now, 0))
+    if now - start > _LLM_WINDOW_SECONDS:
+        start, count = now, 0
+    count += 1
+    _llm_hits[key] = (start, count)
+    if count > _LLM_LIMIT:
+        retry = max(1, int(_LLM_WINDOW_SECONDS - (now - start)) + 1)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="LLM rate limit exceeded; retry shortly.",
+            headers={"Retry-After": str(retry)},
         )
     return principal

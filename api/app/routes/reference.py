@@ -75,7 +75,7 @@ from ..services.dimensions import (
     validate_extra_fields,
 )
 from ..services.audit import record_event
-from ..services.auth import Principal, get_principal
+from ..services.auth import Principal, get_principal, require_llm_access
 
 logger = logging.getLogger(__name__)
 
@@ -1072,7 +1072,7 @@ def delete_canonical_value(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/propose", response_model=MatchResponse)
+@router.post("/propose", response_model=MatchResponse, dependencies=[Depends(require_llm_access)])
 def propose_match(
     payload: MatchRequest, session: Session = Depends(get_session)
 ) -> MatchResponse:

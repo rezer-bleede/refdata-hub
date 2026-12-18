@@ -62,7 +62,7 @@ from ..services.source_connections import (
     test_connection as service_test_connection,
 )
 from ..services.audit import record_event
-from ..services.auth import Principal, get_principal
+from ..services.auth import Principal, get_principal, require_llm_access
 
 
 router = APIRouter(prefix="/source", tags=["source"])
@@ -646,6 +646,7 @@ def _suggestions_for_samples(
 @router.get(
     "/connections/{connection_id}/match-stats",
     response_model=List[FieldMatchStats],
+    dependencies=[Depends(require_llm_access)],
 )
 def compute_match_statistics(
     connection_id: int, session: Session = Depends(get_session)
@@ -716,6 +717,7 @@ def compute_match_statistics(
 @router.get(
     "/connections/{connection_id}/unmatched",
     response_model=List[UnmatchedValueRecord],
+    dependencies=[Depends(require_llm_access)],
 )
 def list_unmatched_values(
     connection_id: int,

@@ -14,7 +14,7 @@ The `systemconfig` table stores application-wide settings. These can be modified
 | `match_threshold` | FLOAT | 0.97 | Similarity threshold for suggestions; candidates may be shown from 0.02 below this, with a 0.95 floor |
 | `matcher_backend` | VARCHAR | 'lexical' | Primary matching strategy: conservative name similarity (`lexical`) or opt-in `llm` |
 | `llm_mode` | VARCHAR | 'online' | LLM operation mode: 'online' or 'offline' |
-| `llm_model` | VARCHAR | 'deeprelay/deepseek-v4.1-flash' | LLM model name (any OpenAI-compatible endpoint) |
+| `llm_model` | VARCHAR | NULL | Pins an LLM model; NULL follows the newest `deepseek-flash` checkpoint from `GET /models` |
 | `llm_api_base` | VARCHAR | 'https://api.deeprelay.ai/v1' | OpenAI-compatible API endpoint URL |
 | `llm_api_key` | VARCHAR | NULL | API key for LLM authentication |
 | `top_k` | INTEGER | 5 | Number of match candidates to return |
