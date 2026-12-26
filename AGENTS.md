@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Cross-project delivery gates
+
+Follow the globally configured `@issue-to-release` workflow for every file-changing task in this project. It supplements these project-specific constraints; it never waives them.
+
 A semi-automated reference data and standardization service for global projects. The platform harmonizes common reference dimensions (marital status, education, nationality, employment status, and more) by semantically matching new raw values, routing them to reviewers for approval, and maintaining a central mapping repository.
 
 ## Setup Commands
