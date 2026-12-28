@@ -372,3 +372,7 @@ matches = matcher.rank("never married")
 - **Matching:** RapidFuzz normalized-name similarity by default + optional OpenAI/Ollama LLM ranking; no embedding model or automatic mapping approvals
 - **Testing:** Pytest (backend) + Vitest (frontend)
 - **Infrastructure:** Docker Compose
+
+## Issue tracking
+
+Use Beads (`bd`) for new work. Start with `bd prime`; use `bd ready`, `bd create`, `bd show`, `bd update <id> --claim`, and `bd close <id>`. Existing Linear/GitHub issues remain historical; do not migrate or duplicate them.
